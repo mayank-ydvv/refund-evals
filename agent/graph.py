@@ -77,10 +77,10 @@ def llm_input(state: State) -> str:
 class Agent:
     """Compiled graph + the LLM, policy and prompt it runs with."""
 
-    def __init__(self, llm: LLM, prompt: str = "agent_v1", policy: Policy | None = None):
+    def __init__(self, llm: LLM, prompt: str | Prompt = "agent_v1", policy: Policy | None = None):
         self.llm = llm
         self.policy = policy or load_policy()
-        self.prompt: Prompt = load_prompt(prompt)
+        self.prompt: Prompt = load_prompt(prompt) if isinstance(prompt, str) else prompt
         self.system = self.prompt.text.replace("{{policy}}", policy_text())
         self.graph = self._build()
 
