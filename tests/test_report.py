@@ -77,6 +77,9 @@ async def test_gate_rules() -> None:
     result = gate(summarize(pricey), cheap)
     assert result.passed and any("cost" in w for w in result.warnings)
     assert any("no baseline" in w for w in gate(base, None).warnings)
+    other = base.model_copy(update={"suite": "smoke", "accuracy": 0.5})
+    mismatch = gate(other, base)
+    assert mismatch.passed and any("not compared" in w for w in mismatch.warnings)
 
 
 async def test_cli_gate_exits_1_on_regression(
@@ -96,6 +99,7 @@ async def test_cli_gate_exits_1_on_regression(
     assert await report.main(report.parse_args(["latest"])) == 0
     assert await report.main(report.parse_args(["--compare", "good", "bad"])) == 0
     assert await report.main(report.parse_args(["good", "--gate"])) == 0  # no baseline: warn
+    assert await report.main(report.parse_args(["bad", "--gate", "--baseline", "none"])) == 0
 
 
 def test_write_report(tmp_path: Path) -> None:

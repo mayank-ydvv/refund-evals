@@ -14,8 +14,9 @@ concurrency:
 
 env:
   LLM_PROVIDER: gemini
-  LLM_RPM: "14"
   TRACING: "off"
+  # One key, one free-tier quota (~15 req/min). Smoke can run at the same time as the full or
+  # baseline job, so they split it: 4 + 10 requests per minute.
 
 jobs:
   lint:
@@ -46,6 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_RPM: "4"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10
@@ -53,7 +55,8 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen
       - run: uv run python -m evals.harness --suite smoke
-      - run: uv run python -m evals.report latest
+      # fails on violations or > 5% errors (accuracy is only compared against main runs)
+      - run: uv run python -m evals.report latest --gate
 
   full:
     needs: test
@@ -64,6 +67,7 @@ jobs:
       pull-requests: write
     env:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_RPM: "10"
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -95,6 +99,7 @@ jobs:
       contents: write
     env:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_RPM: "10"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10
@@ -102,6 +107,8 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen
       - run: uv run python -m evals.harness --suite main
+      # never save a run with violations or > 5% errors (e.g. rate limited) as the baseline
+      - run: uv run python -m evals.report latest --gate --baseline none
       - name: Save this run as the main baseline
         run: |
           latest="$(ls -t results/*.csv | head -n 1)"

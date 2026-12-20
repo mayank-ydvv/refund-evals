@@ -127,3 +127,10 @@ Assumptions made where the spec was open. Newest phase last.
   (optional `tracing` extra, langfuse 5.3.0); LangSmith via `tracing_v2_enabled`. The trace URL
   is stored per result; a tracing failure never fails a case. Neither backend has been tried
   against a live account here (no credentials); only the wiring is tested.
+- **One quota in CI**: smoke (push) can run alongside full (PR) or baseline (main), all on one
+  key, so they split the ~15 req/min free tier: smoke `LLM_RPM=4`, full/baseline `LLM_RPM=10`.
+- **Gate compares like with like**: accuracy and cost are only compared when suite and
+  dataset_ver match the baseline; otherwise a warning. Smoke runs `--gate` for violations and
+  errors only.
+- **Baseline guard**: the baseline job runs `report --gate --baseline none` first, so a run with
+  violations or > 5% errors (e.g. rate limited) never becomes the new baseline.

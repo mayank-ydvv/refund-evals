@@ -40,6 +40,7 @@ class Summary(BaseModel):
     prompt_ver: str
     model: str
     suite: str
+    dataset_ver: str
     n: int
     passed: int
     accuracy: float
@@ -87,6 +88,7 @@ def summarize(rows: list[ResultRow]) -> Summary:
     matrix = confusion_matrix((r.expected_decision, r.decision) for r in rows)
     return Summary(
         run_id=first.run_id, prompt_ver=first.prompt_ver, model=first.model, suite=first.suite,
+        dataset_ver=first.dataset_ver,
         n=n, passed=passed, accuracy=passed / n, ci=wilson_ci(passed, n),
         violations=sum(bool(r.violation) for r in rows),
         guardrail_fires=sum(bool(r.guardrail_fired) for r in rows),
@@ -187,6 +189,12 @@ def gate(current: Summary, baseline: Summary | None) -> GateResult:
     if baseline is None:
         warnings.append("no baseline: accuracy and cost not compared")
         return GateResult(failures=failures, warnings=warnings)
+    if (baseline.suite, baseline.dataset_ver) != (current.suite, current.dataset_ver):
+        warnings.append(
+            f"baseline is {baseline.suite}@{baseline.dataset_ver}, this run is "
+            f"{current.suite}@{current.dataset_ver}: accuracy and cost not compared"
+        )
+        return GateResult(failures=failures, warnings=warnings)
     drop = baseline.accuracy - current.accuracy
     if drop > MAX_ACCURACY_DROP + 1e-9:
         failures.append(
@@ -216,6 +224,9 @@ async def resolve(run: str, url: str | None) -> list[ResultRow]:
 
 
 async def load_baseline(arg: str | None, url: str | None) -> list[ResultRow] | None:
+    """`--baseline none` skips the comparison; no flag uses evals/baseline/main.csv if any."""
+    if arg == "none":
+        return None
     if arg:
         return await resolve(arg, url)
     return await load_run(str(BASELINE_CSV), None) if BASELINE_CSV.exists() else None
@@ -244,7 +255,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("run", nargs="?", default="latest")
     p.add_argument("--compare", nargs=2, metavar=("RUN_A", "RUN_B"))
     p.add_argument("--gate", action="store_true")
-    p.add_argument("--baseline", help="run id or CSV (default: evals/baseline/main.csv)")
+    p.add_argument("--baseline", help="run id, CSV or 'none' (default: evals/baseline/main.csv)")
     return p.parse_args(argv)
 
 
