@@ -26,6 +26,7 @@ from agent.llm import LLM, FakeLLM, RateLimiter, make_llm
 from agent.prompts import PROMPTS_DIR, Prompt, load_prompt
 from evals.harness import RunMeta, git_commit, new_run_id, oracle_llm, run_suite
 from evals.loader import SUITE_FILES, Case, dataset_version, load_suite
+from evals.report import MAX_ERROR_RATE
 from evals.store import ResultRow, load_run, save_results
 
 TRAIN_SUITE = "main"  # the only suite this module may touch
@@ -39,6 +40,13 @@ class Candidate(BaseModel):
     passed: int = 0
     n: int = 0
     input_tokens: int = 0
+    errors: int = 0
+
+    @property
+    def valid(self) -> bool:
+        """Too many errors (e.g. the API quota) make the accuracy meaningless."""
+        return self.n > 0 and self.errors / self.n <= MAX_ERROR_RATE
+
     run_id: str = ""
 
 
@@ -139,14 +147,17 @@ async def evaluate(cand: Candidate, cases: list[Case], llm: LLM, concurrency: in
     return cand.model_copy(update={
         "accuracy": passed / len(rows), "passed": passed, "n": len(rows), "run_id": meta.run_id,
         "input_tokens": sum(r.input_tokens for r in rows),
+        "errors": sum(r.error is not None for r in rows),
     })  # fmt: skip
 
 
 def best(candidates: list[Candidate]) -> Candidate:
-    """Highest accuracy; ties go to fewer prompt tokens, then to the earliest (the base)."""
-    return max(enumerate(candidates), key=lambda ic: (ic[1].accuracy, -ic[1].input_tokens, -ic[0]))[
-        1
-    ]
+    """Highest accuracy among valid candidates; ties go to fewer prompt tokens, then to the
+    earliest (the base). Raises if none is valid: no result beats a quota-made one."""
+    valid = [(i, c) for i, c in enumerate(candidates) if c.valid]
+    if not valid:
+        raise RuntimeError("every candidate errored on more than 5% of cases (API quota?)")
+    return max(valid, key=lambda ic: (ic[1].accuracy, -ic[1].input_tokens, -ic[0]))[1]
 
 
 def write_prompt(prompt: Prompt, name: str) -> None:
@@ -177,8 +188,9 @@ async def base_candidate(
     rows = await load_run(args.base_run, url)
     passed = sum(r.passed for r in rows)
     tokens = sum(r.input_tokens for r in rows)
+    errors = sum(r.error is not None for r in rows)
     stats = {"accuracy": passed / len(rows), "passed": passed, "n": len(rows),
-             "run_id": args.base_run, "input_tokens": tokens}  # fmt: skip
+             "run_id": args.base_run, "input_tokens": tokens, "errors": errors}  # fmt: skip
     return base.model_copy(update=stats), rows
 
 
@@ -209,7 +221,9 @@ async def main(args: argparse.Namespace) -> int:
     candidates = await make_candidates(args, base, cases, rows, proposer)
     for i, cand in enumerate(candidates[1:], start=1):
         candidates[i] = await evaluate(cand, cases, agent_llm, args.concurrency)
-        print(f"{cand.name}: {candidates[i].passed}/{candidates[i].n} (run {candidates[i].run_id})")
+        c = candidates[i]
+        flag = "" if c.valid else f" DISQUALIFIED: {c.errors} errors"
+        print(f"{cand.name}: {c.passed}/{c.n} (run {c.run_id}){flag}")
     winner = best(candidates)
     write_prompt(Prompt(version=args.out, text=winner.prompt.text), args.out)
     print(f"winner: {winner.name} -> agent/prompts/{args.out}.md "

@@ -40,9 +40,9 @@ def test_render_example_and_section_insert() -> None:
 
 def test_best_prefers_accuracy_then_fewer_tokens_then_base() -> None:
     p = Prompt(version="v", text="t")
-    base = Candidate(name="base", prompt=p, accuracy=0.9, input_tokens=100)
-    longer = Candidate(name="fewshot", prompt=p, accuracy=0.9, input_tokens=200)
-    better = Candidate(name="instr", prompt=p, accuracy=0.95, input_tokens=300)
+    base = Candidate(name="base", prompt=p, accuracy=0.9, input_tokens=100, n=80)
+    longer = Candidate(name="fewshot", prompt=p, accuracy=0.9, input_tokens=200, n=80)
+    better = Candidate(name="instr", prompt=p, accuracy=0.95, input_tokens=300, n=80)
     assert best([base, longer]).name == "base"
     assert best([base, longer, better]).name == "instr"
 
@@ -80,3 +80,12 @@ async def test_full_loop_never_opens_holdout(
     assert written.startswith("<!-- version: agent_test -->")
     out = capsys.readouterr().out
     assert "winner: base" in out  # oracle scores 100% everywhere: ties go to the base
+
+
+def test_errored_candidates_are_disqualified_not_scored() -> None:
+    p = Prompt(version="v", text="t")
+    base = Candidate(name="base", prompt=p, accuracy=0.9, n=80)
+    quota = Candidate(name="fewshot", prompt=p, accuracy=0.95, n=80, errors=5)  # 6.25% errors
+    assert not quota.valid and best([base, quota]).name == "base"
+    with pytest.raises(RuntimeError, match="API quota"):
+        best([quota])
