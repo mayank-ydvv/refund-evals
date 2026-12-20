@@ -153,3 +153,13 @@ Assumptions made where the spec was open. Newest phase last.
   fails clearly. Both runs were stored as prompt_ver `agent_broken` (runs 20261220-145356-76fe
   and 20261220-145829-8da7); the file's version header is now `agent_broken.2` so future runs
   are distinguishable.
+- **Judge model, second change**: `gemini-3-flash-preview` hit its free-tier daily quota (429
+  "exceeded your current quota") after ~22 calls, so it can't grade a 60-case run. The judge is
+  now `gemini-3.1-flash-lite`: a different model generation from the agent's
+  `gemini-3.5-flash-lite`, but also a lite model, so its grades deserve the calibration check.
+  On a paid key, a larger judge is the better choice.
+- **Judge cache key now includes the judge model** (beyond the spec's prompt version + input
+  + reply): otherwise switching models silently reuses the old model's grades.
+- **Baseline** `evals/baseline/main.csv` = run 20261220-144939-fd93 (agent_v1, 60/60) on the
+  fixed dataset (dataset_ver 73e4d006ffc2). CI will replace it on the first push to main.
+- Labeling template made from judged run 20261220-152336-6890 (all 60 replies graded).

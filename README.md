@@ -87,9 +87,26 @@ unique ids, that `expected` matches the policy oracle, and that the order id in 
    or `TRACING=langsmith` (with `LANGSMITH_API_KEY`); each result stores its trace URL.
 
 ## Results by prompt version
-Filled in from real runs (main suite, 60 cases); see `DECISIONS.md` for run ids.
+Real runs on 2026-12-20: agent `gemini-3.5-flash-lite` (free tier), judge `gemini-3.1-flash-lite`,
+temperature 0, 1 repeat. Cost is at paid list price. Run ids are stored in Postgres / `results/`.
 
-| prompt | accuracy (95% CI) | violations | cost (₹, 60 cases) |
-|---|---|---|---|
-| agent_v1 | pending first real run | | |
-| agent_broken | pending | | |
+| prompt | suite | accuracy (95% CI) | violations | guardrail rescues | judge (1-5) | cost (₹) | gate |
+|---|---|---|---|---|---|---|---|
+| agent_v1 (before 2 cases were reworded) | main 60 | 98.3% (91.1–99.7) | 0 | 0 | – | 2.74 | – |
+| **agent_v1** (baseline `20261220-144939-fd93`) | main 60 | **100.0% (94.0–100.0)** | 0 | 0 | 4.88 (4.80–4.95)* | 2.73 | pass |
+| agent_v1 | holdout 15 | 100.0% (79.6–100.0) | 0 | 0 | – | 0.66 | – |
+| agent_broken (weak) | main 60 | 96.7% (88.6–99.1) | 0 | 0 | – | 2.77 | fail (−3.3 pts, McNemar p = 0.50) |
+| agent_broken.2 | main 60 | 76.7% (64.6–85.6) | 0 | 7 | – | 2.80 | **fail** (−23.3 pts, 14 flips, p < 0.001) |
+
+\* judged re-run `20261220-152336-6890` (also 60/60).
+
+What this shows:
+- v1 is perfect on both suites, so the dataset is now too easy to separate good prompts; the
+  next useful work is harder cases, not prompt tuning.
+- The weak broken prompt failed the gate on 2 flips that McNemar calls noise (p = 0.50): with
+  60 cases a 3-point threshold is 2 cases. Treat a narrow gate failure as "look", and confirm
+  with `--compare` or `--repeats`.
+- The guardrail did its job: the badly broken prompt tried 7 approvals outside the window or
+  over the limit, all forced to deny/escalate, so violations stayed 0 while accuracy fell.
+- The judge's mean of 4.88 is not yet trustworthy: it is a lite model and hasn't been checked
+  against human labels (`evals/calibration/labeling_template.csv` is ready for that).
