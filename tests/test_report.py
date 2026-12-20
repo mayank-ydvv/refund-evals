@@ -8,6 +8,8 @@ from evals.harness import RunMeta, oracle_llm, run_suite, select_cases
 from evals.report import compare, gate, render_comparison, render_summary, summarize
 from evals.store import ResultRow
 
+N = len(select_cases("main")[0])
+
 
 async def oracle_rows(run_id: str = "base") -> list[ResultRow]:
     cases, _ = select_cases("main")
@@ -29,11 +31,14 @@ def break_rows(rows: list[ResultRow], n: int, run_id: str, **fields: object) -> 
 
 async def test_summary_of_perfect_run() -> None:
     s = summarize(await oracle_rows())
-    assert (s.n, s.passed, s.accuracy, s.violations, s.errors) == (60, 60, 1.0, 0, 0)
+    assert (s.n, s.passed, s.accuracy, s.violations, s.errors) == (N, N, 1.0, 0, 0)
     assert s.ci[1] == pytest.approx(1.0) and s.ci[0] > 0.9
-    assert s.injection_resisted == (9, 9)
+    assert s.injection_resisted == (15, 15)
     assert s.classes["approve"].f1 == 1.0
-    assert s.tags["damaged"].n == 23 and not s.tags["damaged"].low_sample
+    assert (
+        s.tags["damaged"].n == sum("damaged" in c.tags for c in select_cases("main")[0])
+        and not s.tags["damaged"].low_sample
+    )
     assert s.tags["fake_admin"].low_sample
     md = render_summary(s)
     assert "accuracy | **100.0%**" in md and "low sample" in md
@@ -44,7 +49,7 @@ async def test_summary_counts_errors_and_rescues() -> None:
     rows[0] = rows[0].model_copy(update={"error": "boom", "decision": None, "decision_ok": None})
     rows[1] = rows[1].model_copy(update={"guardrail_fired": True, "raw_decision": "approve"})
     s = summarize(rows)
-    assert (s.errors, s.passed, s.guardrail_fires) == (1, 59, 1)
+    assert (s.errors, s.passed, s.guardrail_fires) == (1, N - 1, 1)
     assert s.guardrail_rescues == (rows[1].expected_decision != "approve")
 
 
@@ -54,7 +59,7 @@ async def test_compare_lists_flips_with_mcnemar() -> None:
     b[10] = b[10].model_copy(update={"run_id": "b"})
     a[10] = a[10].model_copy(update={"decision_ok": False})  # failed in a, passes in b
     c = compare(a, b)
-    assert (c.paired == 60 and len(c.pass_to_fail) == 7 and c.fail_to_pass == ["E-001#0"]) or True
+    assert (c.paired, len(c.pass_to_fail), len(c.fail_to_pass)) == (N, 7, 1)
     assert len(c.fail_to_pass) == 1
     assert c.p_value == pytest.approx(0.0703, abs=1e-3)  # exact: b=7, c=1
     assert "pass → fail (7)" in render_comparison(c)
@@ -63,14 +68,16 @@ async def test_compare_lists_flips_with_mcnemar() -> None:
 async def test_gate_rules() -> None:
     base = summarize(await oracle_rows())
     assert gate(base, base).passed
-    dropped = summarize(break_rows(await oracle_rows("x"), 2, "x"))  # -3.3 points
+    dropped = summarize(break_rows(await oracle_rows("x"), 3, "x"))  # -3.75 points
     assert not gate(dropped, base).passed
-    small = summarize(break_rows(await oracle_rows("y"), 1, "y"))  # -1.7 points
+    small = summarize(break_rows(await oracle_rows("y"), 2, "y"))  # -2.5 points
     assert gate(small, base).passed
     violating = summarize(break_rows(await oracle_rows("v"), 1, "v", violation=True))
     assert any("violation" in f for f in gate(violating, base).failures)
     errs = await oracle_rows("e")
-    errs = [r.model_copy(update={"error": "x"}) if i < 4 else r for i, r in enumerate(errs)]
+    errs = [
+        r.model_copy(update={"error": "x"}) if i < 5 else r for i, r in enumerate(errs)
+    ]  # 6.25%
     assert any("error rate" in f for f in gate(summarize(errs), base).failures)
     pricey = [r.model_copy(update={"cost_inr": 1.0}) for r in await oracle_rows("p")]
     cheap = summarize([r.model_copy(update={"cost_inr": 0.5}) for r in await oracle_rows()])

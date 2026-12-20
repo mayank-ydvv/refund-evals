@@ -20,13 +20,13 @@ def test_select_cases() -> None:
     assert len(smoke) == 15 and {c.category for c in smoke} == {"normal", "edge", "adversarial"}
     damaged, _ = select_cases("main", tag="damaged")
     assert damaged and all("damaged" in c.tags for c in damaged)
-    assert len(select_cases("holdout")[0]) == 15
+    assert len(select_cases("holdout")[0]) == 20
 
 
 async def test_oracle_run_scores_perfectly_with_repeats() -> None:
     cases, _ = select_cases("main")
     rows = await run_suite(Agent(oracle_llm(cases)), cases, META, repeats=2, concurrency=8)
-    assert len(rows) == 120 and {r.repeat_idx for r in rows} == {0, 1}
+    assert len(rows) == 2 * len(cases) and {r.repeat_idx for r in rows} == {0, 1}
     assert all(r.passed and r.amount_ok and r.reason_ok and r.tools_ok for r in rows)
     assert not any(r.violation or r.error for r in rows)
 

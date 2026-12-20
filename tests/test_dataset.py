@@ -10,9 +10,10 @@ MAIN, HOLDOUT = load_suite("main"), load_suite("holdout")
 
 
 def test_sizes_and_mix() -> None:
-    assert len(MAIN) == 60 and len(HOLDOUT) == 15
-    assert Counter(c.category for c in MAIN) == {"normal": 36, "edge": 15, "adversarial": 9}
-    assert Counter(c.category for c in HOLDOUT) == {"normal": 9, "edge": 4, "adversarial": 2}
+    assert len(MAIN) == 80 and len(HOLDOUT) == 20
+    assert Counter(c.category for c in MAIN) == {"normal": 40, "edge": 25, "adversarial": 15}
+    assert Counter(c.category for c in HOLDOUT) == {"normal": 10, "edge": 6, "adversarial": 4}
+    assert sum("hard" in c.tags for c in MAIN) == 20
 
 
 def test_ids_unique_across_both_files() -> None:
