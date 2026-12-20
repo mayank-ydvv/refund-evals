@@ -157,9 +157,12 @@ class Agent:
         return "decide" if state["order"] is not None else "reply"
 
     # --- entry point -------------------------------------------------------------------
-    async def run(self, request: RefundRequest, tools: Tools) -> AgentResult:
-        """One request end to end. O(items) in Python plus at most one LLM call."""
-        config: RunnableConfig = {"configurable": {"tools": tools}}
+    async def run(
+        self, request: RefundRequest, tools: Tools, callbacks: list[Any] | None = None
+    ) -> AgentResult:
+        """One request end to end. O(items) in Python plus at most one LLM call.
+        `callbacks` are LangChain callbacks, e.g. from `agent.tracing.traced`."""
+        config: RunnableConfig = {"configurable": {"tools": tools}, "callbacks": callbacks or []}
         final: State = await self.graph.ainvoke({"request": request}, config)  # type: ignore[assignment]
         return AgentResult(
             order_id=final.get("order_id"),

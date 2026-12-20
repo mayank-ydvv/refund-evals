@@ -1,0 +1,114 @@
+name: evals
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LLM_PROVIDER: gemini
+  LLM_RPM: "14"
+  TRACING: "off"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+
+  smoke:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run python -m evals.harness --suite smoke
+      - run: uv run python -m evals.report latest
+
+  full:
+    needs: test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run python -m evals.harness --suite main
+      - name: Gate against the main baseline
+        id: gate
+        run: |
+          set +e
+          uv run python -m evals.report latest --gate
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Post report to the PR
+        if: always() && hashFiles('reports/latest.md') != ''
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" \
+            --body-file reports/latest.md --edit-last --create-if-none
+      - name: Fail when the gate failed
+        if: steps.gate.outputs.code != '0'
+        run: exit 1
+
+  baseline:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run python -m evals.harness --suite main
+      - name: Save this run as the main baseline
+        run: |
+          latest="$(ls -t results/*.csv | head -n 1)"
+          mkdir -p evals/baseline
+          cp "$latest" evals/baseline/main.csv
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add evals/baseline/main.csv
+          git diff --cached --quiet || git commit -m "evals: update main baseline [skip ci]"
+          git push

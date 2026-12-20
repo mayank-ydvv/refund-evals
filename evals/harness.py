@@ -25,6 +25,7 @@ from agent.graph import Agent
 from agent.llm import LLM, THROTTLE_WAIT, FakeLLM, RateLimiter, make_llm
 from agent.policy import Policy, load_policy
 from agent.schemas import AgentResult, RefundDecision, ToolCall
+from agent.tracing import traced
 from evals.judge import Judge, JudgeCache, JudgeScore
 from evals.loader import SUITE_FILES, Case, dataset_version, load_suite
 from evals.pricing import cost_inr
@@ -127,7 +128,7 @@ async def judge_row(row: ResultRow, case: Case, result: AgentResult, judge: Judg
 
 async def run_case(
     agent: Agent, case: Case, repeat: int, meta: RunMeta, sem: asyncio.Semaphore,
-    judge: Judge | None = None,
+    judge: Judge | None = None, tracing: str = "off",
 ) -> ResultRow:  # fmt: skip
     """One case on fresh mock tools. Never raises: a crash becomes this case's `error`.
     Latency excludes time spent waiting on rate limits and retry backoff."""
@@ -135,10 +136,12 @@ async def run_case(
         tools = MockTools(case.order, case.history)
         waits: list[float] = []
         token = THROTTLE_WAIT.set(waits)
-        result, error = None, None
+        result, error, trace_url = None, None, None
         start = time.perf_counter()
         try:
-            result = await agent.run(case.request(), tools)
+            with traced(tracing, f"{meta.run_id}/{case.id}#{repeat}") as trace:
+                result = await agent.run(case.request(), tools, trace.callbacks)
+            trace_url = trace.url()
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"[:500]
             log.warning("case %s repeat %d failed: %s", case.id, repeat, error)
@@ -147,6 +150,7 @@ async def run_case(
             THROTTLE_WAIT.reset(token)
         latency = max(elapsed - sum(waits), 0.0)
         row = build_row(meta, case, repeat, result, tools.calls, error, latency, agent.policy)
+        row.trace_url = trace_url
         if judge is not None and result is not None:
             row = await judge_row(row, case, result, judge)
     return row
@@ -154,11 +158,11 @@ async def run_case(
 
 async def run_suite(
     agent: Agent, cases: list[Case], meta: RunMeta, repeats: int = 1,
-    concurrency: int = DEFAULT_CONCURRENCY, judge: Judge | None = None,
+    concurrency: int = DEFAULT_CONCURRENCY, judge: Judge | None = None, tracing: str = "off",
 ) -> list[ResultRow]:  # fmt: skip
     """All (case, repeat) pairs concurrently, at most `concurrency` in flight. O(n·r) tasks."""
     sem = asyncio.Semaphore(concurrency)
-    jobs = [run_case(agent, c, r, meta, sem, judge) for r in range(repeats) for c in cases]
+    jobs = [run_case(agent, c, r, meta, sem, judge, tracing) for r in range(repeats) for c in cases]
     return list(await asyncio.gather(*jobs))
 
 
@@ -198,7 +202,9 @@ async def main(args: argparse.Namespace) -> int:
     print(f"run {meta.run_id}: {len(cases)} cases x {args.repeats} on {meta.model} "
           f"({meta.prompt_ver}, concurrency {args.concurrency})")  # fmt: skip
     start = time.perf_counter()
-    rows = await run_suite(agent, cases, meta, args.repeats, args.concurrency, judge)
+    rows = await run_suite(
+        agent, cases, meta, args.repeats, args.concurrency, judge, settings.tracing
+    )
     seconds = time.perf_counter() - start
     stored = await save_results(rows, settings.database_url)
     print(summary_line(rows, seconds, stored))

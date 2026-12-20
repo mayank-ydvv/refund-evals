@@ -113,3 +113,17 @@ Assumptions made where the spec was open. Newest phase last.
   scores from the run. Pass = score >= 4 for kappa.
 - `human_labels.sample.jsonl` is **synthetic** (every row says so) and exists only to demo
   and test the script until real labels arrive.
+
+## Phase 7: CI and tracing
+- **Workflow** `evals.yml`: lint → test (fail fast) → smoke on every push; full main suite +
+  gate + PR comment on PRs to main; on push to main the main suite is re-run and committed as
+  `evals/baseline/main.csv` by github-actions with `[skip ci]`. CI has no database, so runs
+  are CSVs and the baseline is a file in the repo.
+- The PR comment edits the bot's last comment (`gh pr comment --edit-last --create-if-none`)
+  instead of piling up new ones. The gate's exit code is applied after the comment is posted.
+- Action versions pinned to current majors: actions/checkout@v7, astral-sh/setup-uv@v10
+  (uv cache on).
+- **Tracing**: `agent/tracing.py`, off by default. Langfuse via its LangChain callback handler
+  (optional `tracing` extra, langfuse 5.3.0); LangSmith via `tracing_v2_enabled`. The trace URL
+  is stored per result; a tracing failure never fails a case. Neither backend has been tried
+  against a live account here (no credentials); only the wiring is tested.
