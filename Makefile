@@ -1,4 +1,4 @@
-.PHONY: setup test lint demo cov-scorers db eval eval-smoke report gate
+.PHONY: setup test lint demo cov-scorers db eval eval-smoke eval-judge report gate calibrate
 
 setup:
 	uv sync
@@ -29,3 +29,9 @@ report:
 
 gate:
 	uv run python -m evals.report latest --gate
+
+eval-judge:
+	uv run python -m evals.harness --suite main --judge
+
+calibrate:
+	uv run python -m evals.calibration.calibrate

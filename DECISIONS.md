@@ -95,3 +95,21 @@ Assumptions made where the spec was open. Newest phase last.
   and deny undelivered orders. The guardrail can't fix those (they're under the limit and in
   the window), so the gate must catch them through accuracy.
 - Tags with fewer than 8 results are flagged "low sample".
+
+## Phase 6: judge and calibration
+- **Judge model** = `JUDGE_MODEL` (default gemini-3.5-flash), different from the agent's
+  flash-lite, temperature 0, JSON validated as `JudgeScore` (three 1-5 scores + rationale).
+  `judge_score` stored per row = rounded mean of the three (half up); full JSON in
+  `judge_detail`. Agent and judge share one rate limiter (same key, same quota).
+- The judge grades the **reply only**: it runs only when `decision_ok`, and is told the
+  decision is already correct. A judge failure is logged in `judge_detail`; the case still
+  passes or fails on its decision.
+- **Cache**: SQLite at `results/judge_cache.sqlite` (git-ignored), key
+  sha256(judge prompt version + input + reply). Bumping the judge prompt version re-grades.
+- Judge cost is not added to `cost_inr`, which tracks the agent only (what the gate watches).
+- **Calibration flow**: `--template RUN` writes a seeded sample of 40 judged replies to
+  `labeling_template.csv` without judge scores (so they can't bias the labeller); you fill
+  `human_score`; `--from-csv` turns it into `human_labels.jsonl`; the report joins judge
+  scores from the run. Pass = score >= 4 for kappa.
+- `human_labels.sample.jsonl` is **synthetic** (every row says so) and exists only to demo
+  and test the script until real labels arrive.

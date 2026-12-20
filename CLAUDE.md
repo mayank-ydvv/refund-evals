@@ -22,6 +22,7 @@ LLM: Gemini free tier via OpenAI-compatible API (`agent/llm.py`, the only LLM cl
 - `evals/cases.jsonl`, `holdout.jsonl` (never tune on it); `loader.py` (Case), `oracle.py` (true answer)
 - `evals/harness.py` (async runner), `scorers.py`, `store.py` (Postgres or results/*.csv), `pricing.py`,
   `stats.py` (Wilson, McNemar, bootstrap), `report.py` (summary, compare, gate)
+- `evals/judge.py` (SQLite-cached LLM judge, `--judge`), `evals/calibration/calibrate.py` (kappa)
 - `tools/` — `Tools` protocol, `MockTools` (call log), Shopify/Stripe clients, `LiveTools`
 
 ## Gotchas

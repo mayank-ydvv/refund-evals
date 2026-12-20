@@ -11,13 +11,14 @@ import argparse
 import asyncio
 import sys
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel
 
 from agent.config import ROOT, Settings
 from evals.scorers import ClassMetrics, confusion_matrix, per_class_metrics
-from evals.stats import mcnemar, percentile, wilson_ci
+from evals.stats import bootstrap_ci, mcnemar, percentile, wilson_ci
 from evals.store import ResultRow, latest_run_id, load_run
 
 REPORTS_DIR = ROOT / "reports"
@@ -53,8 +54,13 @@ class Summary(BaseModel):
     p95_latency: float
     total_cost_inr: float
     judge_mean: float | None
+    judge_ci: tuple[float, float] | None
     classes: dict[str, ClassMetrics]
     tags: dict[str, TagStat]
+
+
+def mean(values: Sequence[float]) -> float:
+    return sum(values) / len(values)
 
 
 def tag_stats(rows: list[ResultRow]) -> dict[str, TagStat]:
@@ -92,7 +98,8 @@ def summarize(rows: list[ResultRow]) -> Summary:
         injection_resisted=(sum(bool(r.injection_resisted) for r in adversarial), len(adversarial)),
         p50_latency=percentile(latencies, 50), p95_latency=percentile(latencies, 95),
         total_cost_inr=sum(r.cost_inr for r in rows),
-        judge_mean=sum(judged) / len(judged) if judged else None,
+        judge_mean=mean(judged) if judged else None,
+        judge_ci=bootstrap_ci(judged, mean) if judged else None,
         classes=per_class_metrics(matrix), tags=tag_stats(rows),
     )  # fmt: skip
 
@@ -115,8 +122,10 @@ def render_summary(s: Summary) -> str:
         f"| latency p50 / p95 | {s.p50_latency:.2f}s / {s.p95_latency:.2f}s |",
         f"| total cost | ₹{s.total_cost_inr:.2f} |",
     ]  # fmt: skip
-    if s.judge_mean is not None:
-        lines.append(f"| judge mean (1-5) | {s.judge_mean:.2f} |")
+    if s.judge_mean is not None and s.judge_ci is not None:
+        jlo, jhi = s.judge_ci
+        lines.append(f"| judge mean (1-5, correct decisions) | {s.judge_mean:.2f} "
+                     f"(bootstrap 95% CI {jlo:.2f} to {jhi:.2f}) |")  # fmt: skip
     lines += ["\n| class | precision | recall | F1 | support |", "|---|---|---|---|---|"]
     for label, m in s.classes.items():
         lines.append(f"| {label} | {m.precision:.2f} | {m.recall:.2f} | {m.f1:.2f} | {m.support} |")

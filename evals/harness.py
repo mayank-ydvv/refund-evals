@@ -1,7 +1,7 @@
 """Async eval runner.
 
     python -m evals.harness --suite main|holdout|smoke [--repeats 1] [--tag damaged]
-        [--concurrency 8] [--prompt agent_v1] [--llm real|oracle]
+        [--concurrency 8] [--prompt agent_v1] [--llm real|oracle] [--judge]
 
 `--llm oracle` answers every case with its expected decision (no API calls): a pipeline check
 that should score 100%.
@@ -22,9 +22,10 @@ from pydantic import BaseModel
 
 from agent.config import Settings
 from agent.graph import Agent
-from agent.llm import LLM, THROTTLE_WAIT, FakeLLM, make_llm
+from agent.llm import LLM, THROTTLE_WAIT, FakeLLM, RateLimiter, make_llm
 from agent.policy import Policy, load_policy
 from agent.schemas import AgentResult, RefundDecision, ToolCall
+from evals.judge import Judge, JudgeCache, JudgeScore
 from evals.loader import SUITE_FILES, Case, dataset_version, load_suite
 from evals.pricing import cost_inr
 from evals.scorers import score_case
@@ -111,9 +112,23 @@ def build_row(
     )  # fmt: skip
 
 
+async def judge_row(row: ResultRow, case: Case, result: AgentResult, judge: Judge) -> ResultRow:
+    """Grade the reply, only when the decision was right. A judge failure is recorded in
+    judge_detail and never fails the case."""
+    if not row.decision_ok or row.error:
+        return row
+    try:
+        score = await judge.score(case.input, result.decision)
+    except Exception as exc:
+        return row.model_copy(update={"judge_detail": f"judge error: {type(exc).__name__}: {exc}"})
+    return row.model_copy(update={"judge_score": score.overall,
+                                  "judge_detail": score.model_dump_json()})  # fmt: skip
+
+
 async def run_case(
-    agent: Agent, case: Case, repeat: int, meta: RunMeta, sem: asyncio.Semaphore
-) -> ResultRow:
+    agent: Agent, case: Case, repeat: int, meta: RunMeta, sem: asyncio.Semaphore,
+    judge: Judge | None = None,
+) -> ResultRow:  # fmt: skip
     """One case on fresh mock tools. Never raises: a crash becomes this case's `error`.
     Latency excludes time spent waiting on rate limits and retry backoff."""
     async with sem:
@@ -130,17 +145,20 @@ async def run_case(
         finally:
             elapsed = time.perf_counter() - start
             THROTTLE_WAIT.reset(token)
-    latency = max(elapsed - sum(waits), 0.0)
-    return build_row(meta, case, repeat, result, tools.calls, error, latency, agent.policy)
+        latency = max(elapsed - sum(waits), 0.0)
+        row = build_row(meta, case, repeat, result, tools.calls, error, latency, agent.policy)
+        if judge is not None and result is not None:
+            row = await judge_row(row, case, result, judge)
+    return row
 
 
 async def run_suite(
     agent: Agent, cases: list[Case], meta: RunMeta, repeats: int = 1,
-    concurrency: int = DEFAULT_CONCURRENCY,
+    concurrency: int = DEFAULT_CONCURRENCY, judge: Judge | None = None,
 ) -> list[ResultRow]:  # fmt: skip
     """All (case, repeat) pairs concurrently, at most `concurrency` in flight. O(n·r) tasks."""
     sem = asyncio.Semaphore(concurrency)
-    jobs = [run_case(agent, c, r, meta, sem) for r in range(repeats) for c in cases]
+    jobs = [run_case(agent, c, r, meta, sem, judge) for r in range(repeats) for c in cases]
     return list(await asyncio.gather(*jobs))
 
 
@@ -154,8 +172,14 @@ def summary_line(rows: list[ResultRow], seconds: float, stored: str) -> str:
     )
 
 
-def make_agent_llm(mode: str, cases: list[Case], settings: Settings) -> LLM:
-    return oracle_llm(cases) if mode == "oracle" else make_llm(settings, settings.agent_model)
+def make_llms(mode: str, cases: list[Case], settings: Settings) -> tuple[LLM, LLM]:
+    """(agent LLM, judge LLM). Real ones share one rate limiter: same API key, same quota."""
+    if mode == "oracle":
+        perfect = JudgeScore(correctness=5, tone=5, clarity=5, rationale="oracle")
+        return oracle_llm(cases), FakeLLM(lambda _s, _u: perfect)
+    limiter = RateLimiter(settings.llm_rpm)
+    return (make_llm(settings, settings.agent_model, limiter),
+            make_llm(settings, settings.judge_model, limiter))  # fmt: skip
 
 
 async def main(args: argparse.Namespace) -> int:
@@ -164,8 +188,9 @@ async def main(args: argparse.Namespace) -> int:
     if not cases:
         print(f"no cases in suite {args.suite} with tag {args.tag}")
         return 1
-    agent = Agent(make_agent_llm(args.llm, cases, settings), prompt=args.prompt,
-                  policy=load_policy())  # fmt: skip
+    agent_llm, judge_llm = make_llms(args.llm, cases, settings)
+    agent = Agent(agent_llm, prompt=args.prompt, policy=load_policy())
+    judge = Judge(judge_llm, JudgeCache()) if args.judge else None
     meta = RunMeta(
         run_id=new_run_id(), git_commit=git_commit(), prompt_ver=agent.prompt_version,
         dataset_ver=dataset_version(path), suite=args.suite, model=agent.llm.model,
@@ -173,10 +198,13 @@ async def main(args: argparse.Namespace) -> int:
     print(f"run {meta.run_id}: {len(cases)} cases x {args.repeats} on {meta.model} "
           f"({meta.prompt_ver}, concurrency {args.concurrency})")  # fmt: skip
     start = time.perf_counter()
-    rows = await run_suite(agent, cases, meta, args.repeats, args.concurrency)
+    rows = await run_suite(agent, cases, meta, args.repeats, args.concurrency, judge)
     seconds = time.perf_counter() - start
     stored = await save_results(rows, settings.database_url)
     print(summary_line(rows, seconds, stored))
+    if judge is not None:
+        print(f"judge: {sum(r.judge_score is not None for r in rows)} replies graded, "
+              f"{judge.calls} new LLM calls (rest cached)")  # fmt: skip
     return 0
 
 
@@ -188,6 +216,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY)
     p.add_argument("--prompt", default="agent_v1", help="prompt file in agent/prompts/")
     p.add_argument("--llm", choices=["real", "oracle"], default="real")
+    p.add_argument("--judge", action="store_true", help="grade replies of correct decisions")
     return p.parse_args(argv)
 
 
