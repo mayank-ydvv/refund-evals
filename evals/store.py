@@ -163,6 +163,54 @@ async def latest_postgres(url: str) -> tuple[datetime, str] | None:
     return (row[0], row[1]) if row else None
 
 
+class RunInfo(BaseModel):
+    run_id: str
+    created_at: datetime
+    suite: str
+    prompt_ver: str
+    model: str
+    n: int
+    passed: int
+    errors: int
+
+
+LIST_RUNS_SQL = (
+    "SELECT run_id, max(created_at), min(suite), min(prompt_ver), min(model), count(*), "
+    "count(*) FILTER (WHERE error IS NULL AND decision_ok), count(error) "
+    "FROM eval_results GROUP BY run_id ORDER BY 2 DESC LIMIT %s"
+)
+
+
+def run_info(rows: list[ResultRow], created_at: datetime) -> RunInfo:
+    first = rows[0]
+    return RunInfo(
+        run_id=first.run_id, created_at=created_at, suite=first.suite,
+        prompt_ver=first.prompt_ver, model=first.model, n=len(rows),
+        passed=sum(r.passed for r in rows), errors=sum(r.error is not None for r in rows),
+    )  # fmt: skip
+
+
+async def list_runs(database_url: str | None, limit: int = 200) -> list[RunInfo]:
+    """Newest runs first, from Postgres plus results/*.csv (CSV fallback runs).
+    O(runs) rows from the DB; O(total CSV rows) for the files."""
+    runs: dict[str, RunInfo] = {}
+    for path in RESULTS_DIR.glob("*.csv"):
+        rows = load_csv(path)
+        if rows:
+            runs[path.stem] = run_info(rows, datetime.fromtimestamp(path.stat().st_mtime, UTC))
+    if database_url:
+        try:
+            async with await psycopg.AsyncConnection.connect(
+                database_url, connect_timeout=2
+            ) as conn:
+                cur = await conn.execute(LIST_RUNS_SQL, (limit,))
+                for r in await cur.fetchall():
+                    runs[r[0]] = RunInfo(**dict(zip(RunInfo.model_fields, r, strict=True)))
+        except (psycopg.OperationalError, psycopg.errors.UndefinedTable):
+            log.warning("Postgres unavailable; listing CSV runs only")
+    return sorted(runs.values(), key=lambda r: r.created_at, reverse=True)[:limit]
+
+
 async def latest_run_id(database_url: str | None) -> str:
     """Most recent run across results/*.csv and Postgres. O(files)."""
     candidates = [

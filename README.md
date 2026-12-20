@@ -36,12 +36,30 @@ cp .env.example .env               # set LLM_API_KEY (Google AI Studio key)
 make test                          # offline tests, fake LLM
 make db                            # optional: Postgres 16 on :5433 (else results/*.csv)
 make eval-smoke                    # 15 cases on the real model
-make eval && make report           # 60 cases, then the summary
+make eval && make report           # 80 cases, then the summary
 make gate                          # exit 1 if the latest run fails the gate
 ```
 Other commands: `python -m evals.harness --suite holdout --repeats 3 --tag damaged --judge`,
 `python -m evals.report --compare RUN_A RUN_B`, `python -m evals.loader --stats`,
 `python -m agent.graph --demo`, `--llm oracle` (no API calls; must score 100%).
+
+## Web app (no command line needed)
+```bash
+make web                           # builds web/ and serves http://127.0.0.1:8100
+```
+Needs Node + pnpm once for the build. Four pages, all calling the same Python as the commands:
+- **Runs**: start a run (suite, prompt, real model or free oracle, judge on/off) with live
+  progress and a Stop button; list of past runs. One run at a time.
+- **Run report**: accuracy with CI, violations, guardrail, injections, cost, latency, judge,
+  gate verdict vs the baseline, per-tag accuracy, and every case with the message and reply.
+- **Compare**: two runs side by side, the cases that broke or got fixed, McNemar p-value.
+- **Playground**: load a dataset case's order, edit the message, see the decision, reply and
+  tool calls (mock tools only).
+
+Runs with more than 5% errors are marked **invalid** (usually the API quota). A run stops by
+itself on a daily-quota error, or when errors pile up. Local only: no login, so keep it on
+127.0.0.1. Frontend dev with hot reload: `uv run uvicorn server.app:app --port 8100` and
+`cd web && pnpm dev` (port 5174, proxies `/api`).
 
 ## Adding a case
 Append one JSON line to `evals/cases.jsonl` (or `holdout.jsonl`, which is never used for

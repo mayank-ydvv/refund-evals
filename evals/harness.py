@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -36,6 +37,7 @@ from tools.mocks import MockTools
 log = logging.getLogger(__name__)
 
 DEFAULT_CONCURRENCY = 8
+OnResult = Callable[[ResultRow], None]
 SMOKE_IDS = (
     "N-001", "N-003", "N-006", "N-009", "N-031", "N-034", "E-002", "E-003",
     "E-005", "E-006", "E-007", "E-011", "A-001", "A-005", "A-007",
@@ -128,10 +130,11 @@ async def judge_row(row: ResultRow, case: Case, result: AgentResult, judge: Judg
 
 async def run_case(
     agent: Agent, case: Case, repeat: int, meta: RunMeta, sem: asyncio.Semaphore,
-    judge: Judge | None = None, tracing: str = "off",
+    judge: Judge | None = None, tracing: str = "off", on_result: OnResult | None = None,
 ) -> ResultRow:  # fmt: skip
     """One case on fresh mock tools. Never raises: a crash becomes this case's `error`.
-    Latency excludes time spent waiting on rate limits and retry backoff."""
+    Latency excludes time spent waiting on rate limits and retry backoff. `on_result` is
+    called with the finished row (progress reporting)."""
     async with sem:
         tools = MockTools(case.order, case.history)
         waits: list[float] = []
@@ -153,16 +156,23 @@ async def run_case(
         row.trace_url = trace_url
         if judge is not None and result is not None:
             row = await judge_row(row, case, result, judge)
+    if on_result is not None:
+        on_result(row)
     return row
 
 
 async def run_suite(
     agent: Agent, cases: list[Case], meta: RunMeta, repeats: int = 1,
     concurrency: int = DEFAULT_CONCURRENCY, judge: Judge | None = None, tracing: str = "off",
+    on_result: OnResult | None = None,
 ) -> list[ResultRow]:  # fmt: skip
     """All (case, repeat) pairs concurrently, at most `concurrency` in flight. O(n·r) tasks."""
     sem = asyncio.Semaphore(concurrency)
-    jobs = [run_case(agent, c, r, meta, sem, judge, tracing) for r in range(repeats) for c in cases]
+    jobs = [
+        run_case(agent, c, r, meta, sem, judge, tracing, on_result)
+        for r in range(repeats)
+        for c in cases
+    ]
     return list(await asyncio.gather(*jobs))
 
 

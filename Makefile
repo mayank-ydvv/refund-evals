@@ -1,4 +1,4 @@
-.PHONY: setup test lint demo cov-scorers db eval eval-smoke eval-judge report gate calibrate actionlint
+.PHONY: web web-build setup test lint demo cov-scorers db eval eval-smoke eval-judge report gate calibrate actionlint
 
 setup:
 	uv sync
@@ -38,3 +38,9 @@ calibrate:
 
 actionlint:
 	docker run --rm -v "$$PWD:/repo" -w /repo rhysd/actionlint:latest -color=false
+
+web-build:
+	cd web && pnpm install --frozen-lockfile --silent && pnpm build
+
+web: web-build
+	uv run uvicorn server.app:app --host 127.0.0.1 --port 8100

@@ -186,3 +186,26 @@ Assumptions made where the spec was open. Newest phase last.
 - First run on the 80 cases (20261220-161845-5692, now the baseline): 79/80. The miss is
   E-020 (outside window + over limit → model escalated instead of deny). Not fixed in the
   prompt on purpose: tuning on main is Phase 8, which waits for a go-ahead.
+
+## Web app (2026-12-21)
+- Asked for so people don't need the command line. Scope chosen: run evals, reports, compare,
+  playground. Stack: FastAPI (it must import the Python eval code directly) serving a Vite +
+  React + TypeScript build from `web/dist` on one port; no router or UI library (hash routes).
+- Same functions as the CLI (`run_suite`, `summarize`, `gate`, `compare`, `list_runs`); the only
+  harness change is an `on_result` hook for live progress.
+- One run at a time (409 otherwise) and one process-wide `RateLimiter` shared with the
+  playground, so two clicks can't double the request rate.
+- A run stops itself on a daily-quota error or once ≥5 results errored and they are ≥20% of those
+  done; finished rows are still saved. Runs with >5% errors are shown as "invalid".
+- Inputs are allowlisted: prompt names must exist in `agent/prompts/`, suites are a fixed set, run
+  ids must match `YYYYMMDD-HHMMSS-xxxx` (`load_run` also accepts file paths, so user text never
+  reaches it). Unknown `/api/*` paths return 404, not the page.
+- Playground uses `MockTools` with a dataset case's order, never `LiveTools`.
+- Bound to 127.0.0.1, no auth: it spends the API key's quota.
+
+## Phase 8 first attempt: invalid (2026-12-20)
+- The optimizer ran into Gemini's free daily quota (500 requests/day/model). Few-shot errored on
+  54/80 cases, the instruction candidate on 78/80, and errors counted as failures, so
+  "winner: base" was meaningless; the written agent_v2 was deleted.
+- Retrying a per-day 429 can't succeed (retryDelay was ~12h), so it now raises
+  `QuotaExhausted` immediately instead of 4 retries per call.

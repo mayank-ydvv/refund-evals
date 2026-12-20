@@ -1,6 +1,7 @@
 """The single LLM wrapper. Swap providers here; nothing else talks to an LLM API."""
 
 import asyncio
+import re
 import time
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
@@ -64,6 +65,23 @@ class RateLimiter:
         if wait:
             note_wait(wait)
             await asyncio.sleep(wait)
+
+
+class QuotaExhausted(LLMError):
+    """The provider's daily quota is used up: retrying minutes later cannot help."""
+
+
+DAILY_QUOTA_RE = re.compile(r"PerDay|per day", re.IGNORECASE)
+RETRY_DELAY_RE = re.compile(r'"retryDelay":\s*"(\d+)s"')
+
+
+def daily_quota_error(resp: httpx.Response) -> QuotaExhausted | None:
+    """A 429 whose body names a per-day quota (Gemini: GenerateRequestsPerDay...). O(body)."""
+    if resp.status_code != 429 or not DAILY_QUOTA_RE.search(resp.text):
+        return None
+    delay = RETRY_DELAY_RE.search(resp.text)
+    when = f"; resets in about {int(delay.group(1)) // 3600}h" if delay else ""
+    return QuotaExhausted(f"daily API quota used up{when}", 429)
 
 
 def retry_after(resp: httpx.Response, attempt: int) -> float:
@@ -133,6 +151,8 @@ class OpenAICompatibleLLM:
                     raise LLMError(f"transport: {type(exc).__name__}") from exc
                 await self._backoff(2.0 * 2**attempt)
                 continue
+            if quota := daily_quota_error(resp):
+                raise quota
             if resp.status_code in RETRYABLE and attempt < MAX_RETRIES:
                 await self._backoff(retry_after(resp, attempt))
                 continue

@@ -9,6 +9,7 @@ from agent.llm import (
     FakeLLM,
     LLMError,
     OpenAICompatibleLLM,
+    QuotaExhausted,
     RateLimiter,
     make_llm,
     retry_after,
@@ -139,3 +140,15 @@ async def test_backoff_is_recorded_as_throttle_wait() -> None:
     finally:
         THROTTLE_WAIT.reset(token)
     assert waits == [3.0]
+
+
+@respx.mock
+async def test_daily_quota_429_fails_fast_without_retries() -> None:
+    body = json.dumps({"error": {"code": 429, "details": [
+        {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"},
+        {"retryDelay": "43099s"},
+    ]}})  # fmt: skip
+    route = respx.post(URL).mock(return_value=httpx.Response(429, text=body))
+    with pytest.raises(QuotaExhausted, match="resets in about 11h"):
+        await client().complete("s", "u", RefundDecision)
+    assert route.call_count == 1
