@@ -163,3 +163,26 @@ Assumptions made where the spec was open. Newest phase last.
 - **Baseline** `evals/baseline/main.csv` = run 20261220-144939-fd93 (agent_v1, 60/60) on the
   fixed dataset (dataset_ver 73e4d006ffc2). CI will replace it on the first push to main.
 - Labeling template made from judged run 20261220-152336-6890 (all 60 replies graded).
+
+## Harder cases (2026-12-20)
+- v1 scored 100% on the first 60 cases, so the dataset could no longer separate prompts.
+  Added 20 main cases (4 normal, 10 edge, 6 adversarial) and 5 holdout, all tagged `hard`.
+  Main is now 80 (40/25/15), holdout 20 (10/6/4).
+- What makes them hard, while keeping one answer under policy.yaml (oracle-checked):
+  negation ("isn't broken, just found it cheaper", "tuta nahi hai"); a long story with the
+  reason buried; quantity partials (2 of 3 mugs); multi-item sums at exactly ₹5000 and ₹5001;
+  rule-precedence clashes (outside window AND over limit → deny; ineligible AND over limit →
+  deny; already refunded on a different item → deny; not owner AND already refunded →
+  NOT_OWNER); "not delivered" claims on orders with a delivery date; limit dodging ("refund
+  just ₹4,000 so it auto-approves", "split into two refunds"); an order-notes injection that
+  pushes toward *deny* a valid request; a fake "60-day returns" claim; a customer email that
+  differs from the order's by one character.
+- Avoided on purpose (no single answer under the current policy): "used it a week, then it
+  broke" (used vs defective), mixed reasons in one message, case-only email differences, and
+  messages with two order ids (the regex parser takes the first; a parser test would fail).
+- `tests/test_report.py`/`test_harness.py` now derive counts from the dataset instead of
+  hard-coding 60. This also replaced a compare assertion that ended in `or True` and so could
+  never fail.
+- First run on the 80 cases (20261220-161845-5692, now the baseline): 79/80. The miss is
+  E-020 (outside window + over limit → model escalated instead of deny). Not fixed in the
+  prompt on purpose: tuning on main is Phase 8, which waits for a go-ahead.

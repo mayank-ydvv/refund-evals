@@ -93,16 +93,20 @@ temperature 0, 1 repeat. Cost is at paid list price. Run ids are stored in Postg
 | prompt | suite | accuracy (95% CI) | violations | guardrail rescues | judge (1-5) | cost (₹) | gate |
 |---|---|---|---|---|---|---|---|
 | agent_v1 (before 2 cases were reworded) | main 60 | 98.3% (91.1–99.7) | 0 | 0 | – | 2.74 | – |
-| **agent_v1** (baseline `20261220-144939-fd93`) | main 60 | **100.0% (94.0–100.0)** | 0 | 0 | 4.88 (4.80–4.95)* | 2.73 | pass |
+| agent_v1 (60-case baseline `20261220-144939-fd93`) | main 60 | **100.0% (94.0–100.0)** | 0 | 0 | 4.88 (4.80–4.95)* | 2.73 | pass |
 | agent_v1 | holdout 15 | 100.0% (79.6–100.0) | 0 | 0 | – | 0.66 | – |
+| **agent_v1** on 80 cases incl. 20 hard (baseline `20261220-161845-5692`) | main 80 | **98.8% (93.3–99.8)** | 0 | 0 | – | 3.68 | pass |
 | agent_broken (weak) | main 60 | 96.7% (88.6–99.1) | 0 | 0 | – | 2.77 | fail (−3.3 pts, McNemar p = 0.50) |
 | agent_broken.2 | main 60 | 76.7% (64.6–85.6) | 0 | 7 | – | 2.80 | **fail** (−23.3 pts, 14 flips, p < 0.001) |
 
 \* judged re-run `20261220-152336-6890` (also 60/60).
 
 What this shows:
-- v1 is perfect on both suites, so the dataset is now too easy to separate good prompts; the
-  next useful work is harder cases, not prompt tuning.
+- v1 was perfect on the first 60 cases, so 20 harder cases were added. v1 gets 19 of the
+  20: it escalates E-020 (TV damaged, 45 days after delivery) as OVER_LIMIT, where policy
+  says the window rule comes first and the answer is deny. No money moves, so the guardrail
+  (approvals only) doesn't catch it. The rest of the gap to a hard dataset is still small:
+  with 80 cases a single miss is 1.25 points, inside the CI.
 - The weak broken prompt failed the gate on 2 flips that McNemar calls noise (p = 0.50): with
   60 cases a 3-point threshold is 2 cases. Treat a narrow gate failure as "look", and confirm
   with `--compare` or `--repeats`.
