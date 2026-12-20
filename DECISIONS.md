@@ -145,3 +145,11 @@ Assumptions made where the spec was open. Newest phase last.
   run before the fix) had the same phrasing and got the same fix. This changed dataset_ver, so
   the baseline is the re-run on the fixed dataset.
 - actionlint (rhysd/actionlint image) passes with no findings after replacing `ls -t` with `find`.
+- **Broken prompt, two strengths.** The first `agent_broken` (one bad instruction under the
+  policy YAML) was mostly ignored by the model: 2 flips, 96.7%, McNemar p = 0.50, yet the gate
+  still failed because on 60 cases a 3-point drop is just 2 cases. So the 3-point threshold
+  is inside run-to-run noise; read gate failures with `--compare`. The stronger version (it
+  says the policy `rules` are outdated) drops to 76.7% with 14 flips (p < 0.001) and the gate
+  fails clearly. Both runs were stored as prompt_ver `agent_broken` (runs 20261220-145356-76fe
+  and 20261220-145829-8da7); the file's version header is now `agent_broken.2` so future runs
+  are distinguishable.

@@ -137,7 +137,7 @@ class OpenAICompatibleLLM:
                 await self._backoff(retry_after(resp, attempt))
                 continue
             if resp.is_error:
-                raise LLMError(f"HTTP {resp.status_code}: {resp.text[:200]}", resp.status_code)
+                raise LLMError(f"HTTP {resp.status_code}: {resp.text[:400]}", resp.status_code)
             return dict(resp.json())
         raise AssertionError("unreachable")  # pragma: no cover
 

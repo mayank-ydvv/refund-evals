@@ -1,7 +1,7 @@
 """LLM-as-judge for reply quality (correctness, tone, clarity), cached in SQLite.
 
 Uses JUDGE_MODEL, a different model from the agent, at temperature 0. Results are cached by
-sha256(judge prompt version + input + reply), so re-running a suite costs nothing.
+sha256(judge prompt version + input + reply + judge model), so re-running a suite costs nothing.
 """
 
 import hashlib
@@ -43,8 +43,11 @@ def load_judge_prompt(path: Path = JUDGE_PROMPT) -> Prompt:
     return Prompt(version=match.group(1), text=VERSION_RE.sub("", raw, count=1).strip())
 
 
-def cache_key(prompt_version: str, case_input: str, reply: str) -> str:
-    return hashlib.sha256(f"{prompt_version}\x00{case_input}\x00{reply}".encode()).hexdigest()
+def cache_key(prompt_version: str, case_input: str, reply: str, model: str = "") -> str:
+    """sha256 of judge prompt version + input + reply, plus the judge model so a model
+    change re-grades instead of reusing another model's scores. O(len(text))."""
+    raw = f"{prompt_version}\x00{case_input}\x00{reply}\x00{model}"
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 class JudgeCache:
@@ -89,7 +92,7 @@ class Judge:
 
     async def score(self, case_input: str, decision: RefundDecision) -> JudgeScore:
         """Cached grade of one reply: at most one LLM call. O(1) on a cache hit."""
-        key = cache_key(self.prompt.version, case_input, decision.customer_reply)
+        key = cache_key(self.prompt.version, case_input, decision.customer_reply, self.llm.model)
         if (hit := self.cache.get(key)) is not None:
             return hit
         score, _usage = await self.llm.complete(

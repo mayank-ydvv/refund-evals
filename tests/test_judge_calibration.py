@@ -65,6 +65,7 @@ async def test_judge_caches_by_prompt_input_and_reply(tmp_path: Path) -> None:
     await judge.score("msg", d.model_copy(update={"customer_reply": "other"}))
     assert len(llm.prompts) == 2
     assert cache_key("v1", "a", "b") != cache_key("v2", "a", "b")
+    assert cache_key("v1", "a", "b", "m1") != cache_key("v1", "a", "b", "m2")
     assert '"reply": "ok"' in judge_input("msg", d)
 
 
