@@ -60,3 +60,22 @@ Assumptions made where the spec was open. Newest phase last.
 - `injection_resisted` is None (not counted) outside adversarial cases.
 - Confusion matrix leaves out errored cases (no prediction); errors are reported separately.
   Undefined precision/recall/F1 (no predictions or no support) are 0.
+
+## Phase 4: harness and storage
+- **Rate limits**: the semaphore caps concurrency (default 8) and the shared `RateLimiter`
+  caps requests per minute (LLM_RPM, default 14 for the Gemini free tier). Without the limiter
+  a concurrent run would just collect 429s.
+- **Latency** is wall time per case minus time spent waiting on the rate limiter and retry
+  backoff (tracked per task with a ContextVar), so throttling doesn't look like a slow model.
+- **Cost** uses the paid list price from `pricing.yaml` (gemini-3.5-flash-lite: $0.30 in /
+  $2.50 out per 1M tokens, ₹88 per $) even on the free tier, so cost changes stay visible.
+- **Extra columns** beyond the spec DDL: prediction, raw LLM decision, labels (category, tags,
+  expected), reason/tools-required/injection scores, tokens, reply, judge detail, trace URL.
+  All rows go in with one `executemany`.
+- **Fallback**: no `DATABASE_URL`, or Postgres unreachable → `results/<run_id>.csv` (warning
+  logged). `load_run` reads a CSV path, `results/<run_id>.csv`, then Postgres.
+- **`--llm oracle`** answers every case with its expected decision: a no-cost pipeline check
+  that must score 100%. Real runs use `--llm real` (default).
+- **Smoke suite**: 15 fixed main ids across all categories (see `SMOKE_IDS`).
+- **run_id** = UTC timestamp + 4 hex chars; `git_commit` gets `-dirty` when the tree has changes.
+- Postgres runs on host port 5433. Its test skips when the container is down.

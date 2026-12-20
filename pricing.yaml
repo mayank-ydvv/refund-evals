@@ -1,0 +1,6 @@
+# Paid list prices (standard tier, USD per 1M tokens), used to report cost in INR even when
+# runs use the free tier. Source: Google AI pricing as of 2026-12; check ai.google.dev/pricing.
+usd_to_inr: 88.0
+models:
+  gemini-3.5-flash-lite: {input: 0.30, output: 2.50}
+  fake: {input: 0.0, output: 0.0}

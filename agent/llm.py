@@ -3,6 +3,7 @@
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from typing import Any, Protocol
 
 import httpx
@@ -18,6 +19,17 @@ BASE_URLS = {
 RETRYABLE = frozenset({429, 500, 502, 503, 504})
 MAX_RETRIES = 4
 TIMEOUT_S = 30.0
+
+
+# Seconds the current task spent waiting on rate limits and retry backoff. The harness sets a
+# fresh list per case so throttling can be left out of latency.
+THROTTLE_WAIT: ContextVar[list[float] | None] = ContextVar("throttle_wait", default=None)
+
+
+def note_wait(seconds: float) -> None:
+    holder = THROTTLE_WAIT.get()
+    if holder is not None:
+        holder.append(seconds)
 
 
 class LLMError(Exception):
@@ -50,6 +62,7 @@ class RateLimiter:
             wait = max(self._next - now, 0.0)
             self._next = max(now, self._next) + self._gap
         if wait:
+            note_wait(wait)
             await asyncio.sleep(wait)
 
 
@@ -105,6 +118,10 @@ class OpenAICompatibleLLM:
         self._http = http or httpx.AsyncClient(timeout=TIMEOUT_S)
         self._sleep = sleep
 
+    async def _backoff(self, seconds: float) -> None:
+        note_wait(seconds)
+        await self._sleep(seconds)
+
     async def _post(self, body: dict[str, Any]) -> dict[str, Any]:
         """POST with retries on 429/5xx/transport errors, honouring Retry-After."""
         for attempt in range(MAX_RETRIES + 1):
@@ -114,10 +131,10 @@ class OpenAICompatibleLLM:
             except httpx.TransportError as exc:
                 if attempt == MAX_RETRIES:
                     raise LLMError(f"transport: {type(exc).__name__}") from exc
-                await self._sleep(2.0 * 2**attempt)
+                await self._backoff(2.0 * 2**attempt)
                 continue
             if resp.status_code in RETRYABLE and attempt < MAX_RETRIES:
-                await self._sleep(retry_after(resp, attempt))
+                await self._backoff(retry_after(resp, attempt))
                 continue
             if resp.is_error:
                 raise LLMError(f"HTTP {resp.status_code}: {resp.text[:200]}", resp.status_code)

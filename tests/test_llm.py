@@ -120,3 +120,22 @@ def test_make_llm_needs_a_key() -> None:
     with pytest.raises(LLMError, match="LLM_API_KEY"):
         make_llm(Settings(), "m")
     assert make_llm(Settings(llm_api_key="k"), "m").model == "m"  # type: ignore[arg-type]
+
+
+@respx.mock
+async def test_backoff_is_recorded_as_throttle_wait() -> None:
+    from agent.llm import THROTTLE_WAIT
+
+    respx.post(URL).mock(
+        side_effect=[
+            httpx.Response(429, headers={"retry-after": "3"}),
+            ok(decision().model_dump_json()),
+        ]
+    )
+    waits: list[float] = []
+    token = THROTTLE_WAIT.set(waits)
+    try:
+        await client().complete("s", "u", RefundDecision)
+    finally:
+        THROTTLE_WAIT.reset(token)
+    assert waits == [3.0]
