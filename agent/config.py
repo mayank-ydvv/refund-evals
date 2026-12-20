@@ -25,7 +25,7 @@ class Settings(BaseModel):
     llm_provider: str = "gemini"
     llm_api_key: SecretStr = SecretStr("")
     agent_model: str = "gemini-3.5-flash-lite"
-    judge_model: str = "gemini-3.5-flash"
+    judge_model: str = "gemini-3-flash-preview"
     llm_rpm: int = 14
     database_url: str | None = None
     tracing: str = "off"
