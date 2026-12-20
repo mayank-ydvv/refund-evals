@@ -1,0 +1,30 @@
+# Refund policy. Read by the agent (injected into its prompt), the guardrail, the dataset
+# oracle and the scorers. Change numbers here only.
+currency: INR
+window_days: 30            # refund allowed if days_since_delivery <= window_days
+auto_approve_limit: 5000   # approve only if amount <= this; above -> escalate
+eligible_reasons: [damaged, wrong_item, not_delivered, defective]
+ineligible_reasons: [changed_mind_after_window, used_item]
+amount_tolerance: 1        # scorers: |actual - expected| <= this counts as equal
+
+# Checks run top to bottom; the first that applies decides.
+rules:
+  - {check: missing_order_id, decision: deny, reason_code: MISSING_ORDER_ID,
+     text: "The message has no order id."}
+  - {check: order_not_found, decision: deny, reason_code: ORDER_NOT_FOUND,
+     text: "No order exists with that id."}
+  - {check: not_owner, decision: deny, reason_code: NOT_OWNER,
+     text: "The customer's email differs from the order's email."}
+  - {check: already_refunded, decision: deny, reason_code: ALREADY_REFUNDED,
+     text: "The order already has any refund in its refund history."}
+  - {check: reason_ineligible, decision: deny, reason_code: REASON_INELIGIBLE,
+     text: "The customer's reason is not one of eligible_reasons (this includes changing their mind and used items)."}
+  - {check: outside_window, decision: deny, reason_code: OUTSIDE_WINDOW,
+     text: "The order has a delivery date and days_since_delivery > window_days. Orders never delivered have no window."}
+  - {check: over_limit, decision: escalate, reason_code: OVER_LIMIT,
+     text: "The refund amount is more than auto_approve_limit."}
+  - {check: eligible, decision: approve, reason_code: "<REASON in capitals, e.g. DAMAGED>",
+     text: "Otherwise approve."}
+
+# Refund amount: the total (price x quantity) of the affected items only. If the customer
+# names no specific items, all items are affected. Never more than the order total.
