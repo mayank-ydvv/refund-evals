@@ -10,13 +10,14 @@ LLM: Gemini free tier via OpenAI-compatible API (`agent/llm.py`, the only LLM cl
 
 ## Commands
 - `make test` / `uv run pytest -q` (offline, fake LLM); `make lint`
-- `uv run python -m agent.graph --demo` — one case on mock tools (real LLM if LLM_API_KEY set)
+- `uv run python -m evals.loader --stats` — dataset counts; `uv run python -m agent.graph --demo` — one case on mock tools (real LLM if LLM_API_KEY set)
 
 ## Layout
 - `policy.yaml` — numbers + rule precedence; read by agent, guardrail, oracle, scorers
 - `agent/graph.py` — `Agent.run(request, tools)`; nodes parse→fetch→decide→guardrail→act→reply
 - `agent/guardrails.py` (pure), `agent/llm.py` (wrapper, RateLimiter, FakeLLM), `agent/schemas.py`
 - `agent/prompts/<name>.md` — versioned prompts (`<!-- version: x -->` header, `{{policy}}`)
+- `evals/cases.jsonl`, `holdout.jsonl` (never tune on it); `loader.py` (Case), `oracle.py` (true answer)
 - `tools/` — `Tools` protocol, `MockTools` (call log), Shopify/Stripe clients, `LiveTools`
 
 ## Gotchas
