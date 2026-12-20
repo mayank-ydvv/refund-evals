@@ -113,13 +113,7 @@ async def run_report(run_id: str, url: str | None) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def create_app(settings: Settings | None = None, llm_factory: LLMFactory | None = None) -> FastAPI:
-    settings = settings or Settings.load()
-    factory = llm_factory or real_llm_factory(settings)
-    runner = JobRunner(settings, factory)
-    app = FastAPI(title="refund-evals")
-    app.state.runner = runner
-
+def add_run_routes(app: FastAPI, settings: Settings, runner: JobRunner) -> None:
     @app.get("/api/options")
     def options() -> dict[str, Any]:
         return {
@@ -155,6 +149,8 @@ def create_app(settings: Settings | None = None, llm_factory: LLMFactory | None 
     def stop() -> dict[str, bool]:
         return {"stopped": runner.stop()}
 
+
+def add_compare_route(app: FastAPI, settings: Settings) -> None:
     @app.get("/api/compare")
     async def compare_runs(a: str, b: str) -> dict[str, Any]:
         rows_a = await load_rows(a, settings.database_url)
@@ -169,6 +165,8 @@ def create_app(settings: Settings | None = None, llm_factory: LLMFactory | None 
             "inputs": {cid: inputs.get(cid) for cid in flipped},
         }  # fmt: skip
 
+
+def add_playground_routes(app: FastAPI, factory: LLMFactory) -> None:
     @app.get("/api/cases")
     def cases() -> list[dict[str, Any]]:
         return [
@@ -204,6 +202,9 @@ def create_app(settings: Settings | None = None, llm_factory: LLMFactory | None 
             "expected": case.expected.model_dump() if same else None,
         }  # fmt: skip
 
+
+def add_spa(app: FastAPI) -> None:
+    """Serve the built web app; every non-API path gets index.html (hash routes)."""
     if DIST.exists():
         app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
@@ -213,6 +214,18 @@ def create_app(settings: Settings | None = None, llm_factory: LLMFactory | None 
                 raise HTTPException(404, "no such API route")
             return FileResponse(DIST / "index.html")
 
+
+def create_app(settings: Settings | None = None, llm_factory: LLMFactory | None = None) -> FastAPI:
+    settings = settings or Settings.load()
+    factory = llm_factory or real_llm_factory(settings)
+    runner = JobRunner(settings, factory)
+    app = FastAPI(title="refund-evals")
+    app.state.runner = runner
+
+    add_run_routes(app, settings, runner)
+    add_compare_route(app, settings)
+    add_playground_routes(app, factory)
+    add_spa(app)
     return app
 
 
