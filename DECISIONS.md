@@ -134,3 +134,14 @@ Assumptions made where the spec was open. Newest phase last.
   errors only.
 - **Baseline guard**: the baseline job runs `report --gate --baseline none` first, so a run with
   violations or > 5% errors (e.g. rate limited) never becomes the new baseline.
+
+## Real runs (2026-12-20)
+- **Judge model** changed to `gemini-3-flash-preview`: `gemini-3.5-flash` and
+  `gemini-3.6-flash` returned 503/timeouts ("high demand") on every try, `gemini-2.5-flash` is
+  404 for this key. It is still a different, larger model than the agent's flash-lite.
+- **Two cases reworded after the first real run** (labels unchanged): E-007 said "the t-shirt
+  is the wrong size", which can mean the customer picked the wrong size (ineligible); the model
+  read it that way and denied. Now it says "I ordered M but you sent XL". H-012 (holdout, never
+  run before the fix) had the same phrasing and got the same fix. This changed dataset_ver, so
+  the baseline is the re-run on the fixed dataset.
+- actionlint (rhysd/actionlint image) passes with no findings after replacing `ls -t` with `find`.

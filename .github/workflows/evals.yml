@@ -111,7 +111,7 @@ jobs:
       - run: uv run python -m evals.report latest --gate --baseline none
       - name: Save this run as the main baseline
         run: |
-          latest="$(ls -t results/*.csv | head -n 1)"
+          latest="$(find results -name "*.csv" | head -n 1)"  # fresh runner: one run
           mkdir -p evals/baseline
           cp "$latest" evals/baseline/main.csv
           git config user.name "github-actions[bot]"

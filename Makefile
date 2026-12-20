@@ -1,4 +1,4 @@
-.PHONY: setup test lint demo cov-scorers db eval eval-smoke eval-judge report gate calibrate
+.PHONY: setup test lint demo cov-scorers db eval eval-smoke eval-judge report gate calibrate actionlint
 
 setup:
 	uv sync
@@ -35,3 +35,6 @@ eval-judge:
 
 calibrate:
 	uv run python -m evals.calibration.calibrate
+
+actionlint:
+	docker run --rm -v "$$PWD:/repo" -w /repo rhysd/actionlint:latest -color=false
