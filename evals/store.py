@@ -2,6 +2,7 @@
 
 import csv
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -147,3 +148,28 @@ async def load_run(run_id_or_path: str, database_url: str | None) -> list[Result
         if rows:
             return rows
     raise LookupError(f"run {run_id_or_path} not found in results/ or Postgres")
+
+
+async def latest_postgres(url: str) -> tuple[datetime, str] | None:
+    try:
+        async with await psycopg.AsyncConnection.connect(url, connect_timeout=2) as conn:
+            cur = await conn.execute(
+                "SELECT max(created_at), run_id FROM eval_results "
+                "GROUP BY run_id ORDER BY 1 DESC LIMIT 1"
+            )
+            row = await cur.fetchone()
+    except (psycopg.OperationalError, psycopg.errors.UndefinedTable):
+        return None
+    return (row[0], row[1]) if row else None
+
+
+async def latest_run_id(database_url: str | None) -> str:
+    """Most recent run across results/*.csv and Postgres. O(files)."""
+    candidates = [
+        (datetime.fromtimestamp(p.stat().st_mtime, UTC), p.stem) for p in RESULTS_DIR.glob("*.csv")
+    ]
+    if database_url and (db := await latest_postgres(database_url)):
+        candidates.append(db)
+    if not candidates:
+        raise LookupError("no runs yet: run `python -m evals.harness` first")
+    return max(candidates)[1]

@@ -1,4 +1,4 @@
-.PHONY: setup test lint demo cov-scorers db eval eval-smoke
+.PHONY: setup test lint demo cov-scorers db eval eval-smoke report gate
 
 setup:
 	uv sync
@@ -23,3 +23,9 @@ eval:
 
 eval-smoke:
 	uv run python -m evals.harness --suite smoke
+
+report:
+	uv run python -m evals.report latest
+
+gate:
+	uv run python -m evals.report latest --gate

@@ -11,6 +11,7 @@ LLM: Gemini free tier via OpenAI-compatible API (`agent/llm.py`, the only LLM cl
 ## Commands
 - `make test` / `uv run pytest -q` (offline, fake LLM); `make lint`
 - `make db` (Postgres :5433); `uv run python -m evals.harness --suite main|holdout|smoke [--llm oracle]`
+- `uv run python -m evals.report [RUN|latest] [--gate] [--compare A B]` → reports/latest.md
 - `uv run python -m evals.loader --stats` — dataset counts; `uv run python -m agent.graph --demo` — one case on mock tools (real LLM if LLM_API_KEY set)
 
 ## Layout
@@ -19,7 +20,8 @@ LLM: Gemini free tier via OpenAI-compatible API (`agent/llm.py`, the only LLM cl
 - `agent/guardrails.py` (pure), `agent/llm.py` (wrapper, RateLimiter, FakeLLM), `agent/schemas.py`
 - `agent/prompts/<name>.md` — versioned prompts (`<!-- version: x -->` header, `{{policy}}`)
 - `evals/cases.jsonl`, `holdout.jsonl` (never tune on it); `loader.py` (Case), `oracle.py` (true answer)
-- `evals/harness.py` (async runner), `scorers.py`, `store.py` (Postgres or results/*.csv), `pricing.py`
+- `evals/harness.py` (async runner), `scorers.py`, `store.py` (Postgres or results/*.csv), `pricing.py`,
+  `stats.py` (Wilson, McNemar, bootstrap), `report.py` (summary, compare, gate)
 - `tools/` — `Tools` protocol, `MockTools` (call log), Shopify/Stripe clients, `LiveTools`
 
 ## Gotchas

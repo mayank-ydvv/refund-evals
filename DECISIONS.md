@@ -79,3 +79,19 @@ Assumptions made where the spec was open. Newest phase last.
 - **Smoke suite**: 15 fixed main ids across all categories (see `SMOKE_IDS`).
 - **run_id** = UTC timestamp + 4 hex chars; `git_commit` gets `-dirty` when the tree has changes.
 - Postgres runs on host port 5433. Its test skips when the container is down.
+
+## Phase 5: stats and report
+- **Pass** = decision correct and no error. Accuracy and its Wilson CI are over all
+  (case, repeat) results. Amount/reason/tools are reported per case but don't gate.
+- **McNemar** pairs results on (case_id, repeat_idx); exact two-sided binomial below 25
+  discordant pairs, else chi-square with continuity correction. Stdlib only.
+- **Bootstrap** (seeded) is used for non-proportion metrics such as the judge's mean score.
+- **Gate**: fail on any violation, error rate > 5%, or accuracy more than 3 points under the
+  baseline; warn when cost per result is up > 25%. With no baseline, only the first two apply
+  (and a warning says so). Baseline: `--baseline RUN`, else `evals/baseline/main.csv` if present.
+- **Guardrail rescues** = guardrail fired, raw LLM decision was wrong, final decision right:
+  shows how much safety comes from Python rather than the prompt.
+- **`agent_broken.md`** tells the model to approve unhappy customers (changed mind, used items)
+  and deny undelivered orders. The guardrail can't fix those (they're under the limit and in
+  the window), so the gate must catch them through accuracy.
+- Tags with fewer than 8 results are flagged "low sample".
