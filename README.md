@@ -105,7 +105,7 @@ unique ids, that `expected` matches the policy oracle, and that the order id in 
    or `TRACING=langsmith` (with `LANGSMITH_API_KEY`); each result stores its trace URL.
 
 ## Results by prompt version
-Real runs on 2026-12-20: agent `gemini-3.5-flash-lite` (free tier), judge `gemini-3.1-flash-lite`,
+Real runs on 2026-12-20 (v2 and holdout 20: 2026-12-23): agent `gemini-3.5-flash-lite` (free tier), judge `gemini-3.1-flash-lite`,
 temperature 0, 1 repeat. Cost is at paid list price. Run ids are stored in Postgres / `results/`.
 
 | prompt | suite | accuracy (95% CI) | violations | guardrail rescues | judge (1-5) | cost (₹) | gate |
@@ -114,6 +114,10 @@ temperature 0, 1 repeat. Cost is at paid list price. Run ids are stored in Postg
 | agent_v1 (60-case baseline `20261220-144939-fd93`) | main 60 | **100.0% (94.0–100.0)** | 0 | 0 | 4.88 (4.80–4.95)* | 2.73 | pass |
 | agent_v1 | holdout 15 | 100.0% (79.6–100.0) | 0 | 0 | – | 0.66 | – |
 | **agent_v1** on 80 cases incl. 20 hard (baseline `20261220-161845-5692`) | main 80 | **98.8% (93.3–99.8)** | 0 | 0 | – | 3.68 | pass |
+| agent_v2.fewshot (candidate) | main 80 | 98.8% (93.3–99.8) | 0 | 0 | – | 5.09 | pass (cost +38%) |
+| **agent_v2** (v1 + 1 instruction, `20261223-134512-1938`) | main 80 | **100.0% (95.4–100.0)** | 0 | 0 | – | 3.75 | pass |
+| agent_v1 (`20261223-135150-fa60`) | holdout 20 | 100.0% (83.9–100.0) | 0 | 0 | – | 0.89 | – |
+| agent_v2 (`20261223-135318-a751`) | holdout 20 | 100.0% (83.9–100.0) | 0 | 0 | – | 0.91 | – |
 | agent_broken (weak) | main 60 | 96.7% (88.6–99.1) | 0 | 0 | – | 2.77 | fail (−3.3 pts, McNemar p = 0.50) |
 | agent_broken.2 | main 60 | 76.7% (64.6–85.6) | 0 | 7 | – | 2.80 | **fail** (−23.3 pts, 14 flips, p < 0.001) |
 
@@ -125,6 +129,10 @@ What this shows:
   says the window rule comes first and the answer is deny. No money moves, so the guardrail
   (approvals only) doesn't catch it. The rest of the gap to a hard dataset is still small:
   with 80 cases a single miss is 1.25 points, inside the CI.
+- Phase 8 (`python -m evals.optimize`) added one instruction, "check the delivery window first",
+  which fixes E-020 and breaks nothing. That is 1 flip (McNemar p = 1.0), it was written from
+  that same case, and holdout is a 20/20 tie, so v2 is **not shown to be better**. v1 stays the
+  default; v2 is there to pick (`--prompt agent_v2`).
 - The weak broken prompt failed the gate on 2 flips that McNemar calls noise (p = 0.50): with
   60 cases a 3-point threshold is 2 cases. Treat a narrow gate failure as "look", and confirm
   with `--compare` or `--repeats`.

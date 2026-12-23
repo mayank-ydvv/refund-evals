@@ -209,3 +209,11 @@ Assumptions made where the spec was open. Newest phase last.
   "winner: base" was meaningless; the written agent_v2 was deleted.
 - Retrying a per-day 429 can't succeed (retryDelay was ~12h), so it now raises
   `QuotaExhausted` immediately instead of 4 retries per call.
+
+## Phase 8 rerun (2026-12-23)
+- Valid this time: 0 errors. Main 80: v1 79 (run of 2026-12-20), few-shot 79 (fixes E-020, breaks
+  E-022, +38% cost), instruction 80. The optimizer picked the instruction → `agent_v2`.
+- Holdout 20, run once per prompt after the winner was fixed: v1 20/20, v2 20/20, 0 violations.
+- **v1 stays the default.** One fixed case is not evidence (McNemar p = 1.0), the instruction was
+  proposed from that failure, and v1 was already perfect on holdout, so holdout could only show
+  harm. It showed none. To tell the two apart: more window/limit precedence cases, or `--repeats`.
