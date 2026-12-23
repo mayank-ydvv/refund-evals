@@ -20,6 +20,8 @@ export interface RunInfo {
   passed: number
   errors: number
   invalid: boolean
+  partial: boolean
+  suite_size: number | null
 }
 
 export interface RunRequest {
@@ -94,6 +96,8 @@ export interface Row {
 export interface Report {
   summary: Summary
   invalid: boolean
+  partial: boolean
+  suite_size: number | null
   gate: { passed: boolean; failures: string[]; warnings: string[] }
   rows: Row[]
 }

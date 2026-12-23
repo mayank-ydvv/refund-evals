@@ -74,6 +74,11 @@ export function RunReport({ runId }: { runId: string }) {
             {pct(s.error_rate)} of calls errored, so this run is invalid. The accuracy below counts errors as failures.
           </div>
         )}
+        {report.partial && (
+          <div className="warn-box">
+            Partial run: {s.n} of {report.suite_size} cases. Don't compare its accuracy with a full run.
+          </div>
+        )}
         <div className="stats">
           <Stat label="Accuracy" value={pct(s.accuracy)} sub={`95% CI ${pct(s.ci[0])}–${pct(s.ci[1])} · ${s.passed}/${s.n}`}
             tone={s.accuracy >= 0.95 ? 'good' : s.accuracy >= 0.85 ? 'warn' : 'bad'} />

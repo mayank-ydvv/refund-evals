@@ -14,7 +14,7 @@ function RunPicker({ label, value, runs, onChange }: {
         <option value="">Pick a run…</option>
         {runs.map((r) => (
           <option key={r.run_id} value={r.run_id}>
-            {r.run_id} · {r.suite} · {r.prompt_ver} · {r.invalid ? 'invalid' : pct(r.passed / r.n)}
+            {r.run_id} · {r.suite} · {r.prompt_ver} · {r.invalid ? 'invalid' : pct(r.passed / r.n)}{r.partial ? ' · partial' : ''}
           </option>
         ))}
       </select>

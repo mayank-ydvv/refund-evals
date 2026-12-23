@@ -61,6 +61,7 @@ async def test_run_from_the_web_matches_the_cli(results_dir: Path) -> None:
 
         runs = (await c.get("/api/runs")).json()
         assert [r["run_id"] for r in runs] == [job["run_id"]] and not runs[0]["invalid"]
+        assert not runs[0]["partial"] and runs[0]["suite_size"] == 15
         report = (await c.get(f"/api/runs/{job['run_id']}")).json()
         assert report["summary"]["accuracy"] == 1.0 and not report["invalid"]
         assert len(report["rows"]) == 15 and report["rows"][0]["input"]
@@ -77,6 +78,21 @@ async def test_quota_errors_stop_the_run_early_and_mark_it_invalid(results_dir: 
         assert job["done"] < 80  # stopped early, not 80 failed calls
         runs = (await c.get("/api/runs")).json()
         assert runs[0]["invalid"] and runs[0]["errors"] == runs[0]["n"]
+        assert runs[0]["partial"]
+        report = (await c.get(f"/api/runs/{job['run_id']}")).json()
+        assert report["partial"] and report["suite_size"] == 80
+
+
+async def test_complete_runs_on_an_older_dataset_are_not_partial(results_dir: Path) -> None:
+    async with client(create_app(OFFLINE, oracle_factory)) as c:
+        await c.post("/api/runs", json={"suite": "smoke", "llm": "oracle"})
+        job = await wait_for_job(c)
+        path = results_dir / f"{job['run_id']}.csv"
+        rows = [r.model_copy(update={"dataset_ver": "old"}) for r in store.load_csv(path)[:10]]
+        path.unlink()
+        await store.save_results(rows, None)
+        run = (await c.get("/api/runs")).json()[0]
+        assert run["n"] == 10 and run["suite_size"] is None and not run["partial"]
 
 
 async def test_inputs_are_validated(results_dir: Path) -> None:

@@ -84,6 +84,8 @@ async def test_gate_rules() -> None:
     result = gate(summarize(pricey), cheap)
     assert result.passed and any("cost" in w for w in result.warnings)
     assert any("no baseline" in w for w in gate(base, None).warnings)
+    part = gate(summarize((await oracle_rows("h"))[:12]), base)
+    assert part.passed and any("partial run: 12" in w for w in part.warnings)
     other = base.model_copy(update={"suite": "smoke", "accuracy": 0.5})
     mismatch = gate(other, base)
     assert mismatch.passed and any("not compared" in w for w in mismatch.warnings)

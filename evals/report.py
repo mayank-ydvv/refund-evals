@@ -195,6 +195,8 @@ def gate(current: Summary, baseline: Summary | None) -> GateResult:
             f"{current.suite}@{current.dataset_ver}: accuracy and cost not compared"
         )
         return GateResult(failures=failures, warnings=warnings)
+    if current.n < baseline.n:
+        warnings.append(f"partial run: {current.n} results vs {baseline.n} in the baseline")
     drop = baseline.accuracy - current.accuracy
     if drop > MAX_ACCURACY_DROP + 1e-9:
         failures.append(

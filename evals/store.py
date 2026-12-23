@@ -172,11 +172,13 @@ class RunInfo(BaseModel):
     n: int
     passed: int
     errors: int
+    dataset_ver: str
 
 
 LIST_RUNS_SQL = (
     "SELECT run_id, max(created_at), min(suite), min(prompt_ver), min(model), count(*), "
-    "count(*) FILTER (WHERE error IS NULL AND decision_ok), count(error) "
+    "count(*) FILTER (WHERE error IS NULL AND decision_ok), count(error), "
+    "min(dataset_ver) "
     "FROM eval_results GROUP BY run_id ORDER BY 2 DESC LIMIT %s"
 )
 
@@ -187,6 +189,7 @@ def run_info(rows: list[ResultRow], created_at: datetime) -> RunInfo:
         run_id=first.run_id, created_at=created_at, suite=first.suite,
         prompt_ver=first.prompt_ver, model=first.model, n=len(rows),
         passed=sum(r.passed for r in rows), errors=sum(r.error is not None for r in rows),
+        dataset_ver=first.dataset_ver,
     )  # fmt: skip
 
 

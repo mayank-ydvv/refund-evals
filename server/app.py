@@ -20,13 +20,14 @@ from agent.graph import Agent
 from agent.llm import LLMError, RateLimiter, make_llm
 from agent.policy import load_policy
 from agent.prompts import PROMPTS_DIR
-from evals.harness import make_llms
-from evals.loader import Case, load_suite
+from evals.harness import make_llms, select_cases
+from evals.loader import Case, dataset_version, load_suite
 from evals.report import MAX_ERROR_RATE, compare, gate, load_baseline, summarize
 from evals.store import ResultRow, list_runs, load_run
 from server.jobs import BusyError, JobRunner, LLMFactory, RunRequest
 from tools.mocks import MockTools
 
+SUITES = ("smoke", "main", "holdout")
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "web" / "dist"
 RUN_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
@@ -50,6 +51,13 @@ def prompt_names() -> list[str]:
 def all_cases() -> dict[str, Case]:
     """Every case of main and holdout by id. O(n)."""
     return {c.id: c for suite in ("main", "holdout") for c in load_suite(suite)}
+
+
+def suite_sizes() -> dict[tuple[str, str], int]:
+    """Cases per (suite, dataset version), for the current dataset only: an older version's
+    size is unknown, so its runs are never called partial. O(n)."""
+    picked = {suite: select_cases(suite) for suite in SUITES}
+    return {(s, dataset_version(path)): len(cases) for s, (cases, path) in picked.items()}
 
 
 def check_prompt(name: str) -> None:
@@ -104,9 +112,11 @@ async def run_report(run_id: str, url: str | None) -> dict[str, Any]:
     baseline = await load_baseline(None, None)
     verdict = gate(summary, summarize(baseline) if baseline else None)
     cases = all_cases()
+    size = suite_sizes().get((summary.suite, summary.dataset_ver))
     return {
         "summary": summary.model_dump(),
         "invalid": summary.error_rate > MAX_ERROR_RATE,
+        "suite_size": size, "partial": size is not None and summary.n < size,
         "gate": {"passed": verdict.passed, "failures": verdict.failures,
                  "warnings": verdict.warnings},
         "rows": [row_view(r, cases) for r in sorted(rows, key=lambda r: (r.passed, r.case_id))],
@@ -117,7 +127,7 @@ def add_run_routes(app: FastAPI, settings: Settings, runner: JobRunner) -> None:
     @app.get("/api/options")
     def options() -> dict[str, Any]:
         return {
-            "suites": ["smoke", "main", "holdout"], "prompts": prompt_names(),
+            "suites": list(SUITES), "prompts": prompt_names(),
             "has_api_key": has_key(settings),
             "agent_model": settings.agent_model, "judge_model": settings.judge_model,
         }  # fmt: skip
@@ -125,7 +135,13 @@ def add_run_routes(app: FastAPI, settings: Settings, runner: JobRunner) -> None:
     @app.get("/api/runs")
     async def runs() -> list[dict[str, Any]]:
         listed = await list_runs(settings.database_url)
-        return [{**r.model_dump(), "invalid": r.errors / r.n > MAX_ERROR_RATE} for r in listed]
+        sizes = suite_sizes()
+        return [
+            {**r.model_dump(), "invalid": r.errors / r.n > MAX_ERROR_RATE,
+             "suite_size": (size := sizes.get((r.suite, r.dataset_ver))),
+             "partial": size is not None and r.n < size}
+            for r in listed
+        ]  # fmt: skip
 
     @app.get("/api/runs/{run_id}")
     async def report(run_id: str) -> dict[str, Any]:

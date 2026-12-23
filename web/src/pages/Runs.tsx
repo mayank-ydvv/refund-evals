@@ -117,6 +117,7 @@ function RunsTable({ runs }: { runs: RunInfo[] }) {
                 {r.invalid
                   ? <Pill tone="warn">invalid</Pill>
                   : <>{pct(r.passed / r.n)} <span className="muted">({r.passed}/{r.n})</span></>}
+                {r.partial && <> <Pill tone="warn">{`partial ${r.n}/${r.suite_size}`}</Pill></>}
               </td>
               <td className={r.errors ? 'bad-text' : 'muted'}>{r.errors}</td>
             </tr>
@@ -124,7 +125,7 @@ function RunsTable({ runs }: { runs: RunInfo[] }) {
         </tbody>
       </table>
       {runs.length === 0 && <p className="muted">No runs yet. Start one above.</p>}
-      <p className="hint">“Invalid” = more than 5% of calls errored (usually the API quota), so the accuracy means nothing.</p>
+      <p className="hint">“Invalid” = more than 5% of calls errored (usually the API quota), so the accuracy means nothing. “Partial” = the run was stopped early or covered only one tag.</p>
     </section>
   )
 }
